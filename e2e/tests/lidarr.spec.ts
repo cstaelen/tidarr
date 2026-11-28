@@ -378,6 +378,21 @@ test("Lidarr SABnzbd: Should delete item from queue", async ({ page }) => {
   }
 });
 
+test("Lidarr SABnzbd: Should succeed deleting an unknown item from history", async ({
+  page,
+}) => {
+  await page.goto("/");
+
+  const deleteResponse = await page.request.get(
+    "/api/sabnzbd/api?mode=history&name=delete&value=tidarr_nzo_999999",
+  );
+
+  expect(deleteResponse.status()).toBe(200);
+
+  const deleteJson = await deleteResponse.json();
+  expect(deleteJson.status).toBe(true);
+});
+
 // ==================== UI INTEGRATION TESTS ====================
 
 test("Lidarr Integration: Should respect queue pause state in SABnzbd API", async ({
