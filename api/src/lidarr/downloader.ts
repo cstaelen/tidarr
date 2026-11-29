@@ -137,6 +137,11 @@ async function handleDeleteRequest(
     const item = processingStack.actions.getItem(itemId);
     if (!item) {
       console.log(`[SABnzbd] Item ${itemId} not found in ${source}`);
+      // SABnzbd's history delete succeeds for unknown nzo_ids, and Lidarr
+      // retries a failed delete on every refresh.
+      if (source === "history") {
+        return res.json(createSuccessResponse([]));
+      }
       return res.json(createErrorResponse("Item not found"));
     }
 
