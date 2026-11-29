@@ -10,7 +10,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "jsonwebtoken": "^9.0.3",
     "dotenv": "^18.0.10",
     "playwright": "^1.65.1",
