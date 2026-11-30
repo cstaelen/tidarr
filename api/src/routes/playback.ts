@@ -83,7 +83,11 @@ router.get("/stream/play/:id", async (req, res) => {
 
     const refreshToken = tiddlConfig?.auth?.refresh_token;
     if (refreshToken) {
-      const hires = await resolveHires(id, refreshToken);
+      const hires = await resolveHires(id, refreshToken).catch((err) => {
+        console.error("hi-res playback failed:", err);
+        return null;
+      });
+      if (res.destroyed) return;
       if (hires?.mode === "dash") {
         streamDashFlac(hires.urls, req, res);
         return;
