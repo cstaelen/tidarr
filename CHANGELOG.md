@@ -4,7 +4,7 @@ Tidarr notable changes.
 
 [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) format.
 
-## 📦 1.3.0
+## 📦 1.2.10
 
 ### 🖍 Changes
 
@@ -15,6 +15,7 @@ Tidarr notable changes.
 
 - [Front] Show quality tags in track/album cards and headers #955
 - [Docker] Gracefull shutdown #959
+- [API] Download original version of an album instead of "clean" one #962
 
 ## 📦 1.2.9
 

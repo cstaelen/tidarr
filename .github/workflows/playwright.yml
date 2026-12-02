@@ -1,13 +1,15 @@
 name: Playwright Tests
 on:
-  push:
-    branches: [main]
+  # Pushes to main go through docker-push.yml, which calls this workflow and
+  # gates the Docker image on it. Triggering on push too would run it twice.
   pull_request:
   workflow_call:
 
 concurrency:
-  group: ${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  # Cancel superseded PR runs only. The old condition tested for 'master', a
+  # branch that does not exist in this repo, so it cancelled on every ref.
+  group: playwright-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
