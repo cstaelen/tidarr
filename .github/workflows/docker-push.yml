@@ -1,18 +1,102 @@
 name: Publish Docker image
 
+# CHANGELOG.md holds the version; the pipeline owns the tag and the release.
+#
+#   top entry has no release yet   ->  tag it, push :prerelease, open the
+#   or is still a pre-release          pre-release, label its issues
+#   you flip the release to Latest ->  build :latest + :X.Y.Z from that tag
+#   top entry is already Latest    ->  lint + tests only, no image
+
 on:
   push:
-    tags: ["*"]
+    branches: [main]
   release:
-    types: [published, edited]
+    # 'released' is the only ship signal: it fires both when a release is
+    # published and when a pre-release is flipped to a release. 'published'
+    # fires for pre-releases too, so it cannot tell the two apart.
+    types: [released]
+  workflow_dispatch:
 
 concurrency:
   group: docker-push-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
+  prepare:
+    name: Resolve release state
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      mode: ${{ steps.resolve.outputs.mode }}
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7
+
+      - name: Resolve version and mode
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          # A dispatch from anywhere but main would push :prerelease from an
+          # unmerged commit and move the tag onto it.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow from main, not $GITHUB_REF." >&2
+            exit 1
+          fi
+
+          # Flipped to Latest: the tag carries the version, and it has to be
+          # the one the notes were generated from.
+          if [ "$EVENT_NAME" = "release" ]; then
+            expected="$(.github/scripts/changelog-entry.sh version)"
+            if [ "$REF_NAME" != "$expected" ]; then
+              echo "::error::Release tag $REF_NAME does not match the CHANGELOG.md top entry ($expected)." >&2
+              exit 1
+            fi
+            echo "version=$REF_NAME" >> "$GITHUB_OUTPUT"
+            echo "mode=publish" >> "$GITHUB_OUTPUT"
+            echo "::notice::$REF_NAME went Latest, building latest + $REF_NAME"
+            exit 0
+          fi
+
+          version="$(.github/scripts/changelog-entry.sh version)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          # Any dependabot commit in the push makes it a dependency push, and
+          # those move neither the tag, nor :prerelease, nor the release.
+          # Rebuild on demand with "Run workflow", which carries no commits.
+          # Authors are the discriminator, not committers: auto-merge commits
+          # every push as github-actions[bot], humans included.
+          if jq -e '
+            [.commits[]?.author | (.username // .name // "")]
+            | any(. == "dependabot[bot]")
+          ' "$GITHUB_EVENT_PATH" >/dev/null; then
+            echo "mode=idle" >> "$GITHUB_OUTPUT"
+            echo "::notice::Dependency push, leaving the tag, :prerelease and the release alone"
+            exit 0
+          fi
+
+          # 404 means no release yet, prerelease=true means the cycle is still
+          # open, and prerelease=false means this version already went Latest.
+          state="$(gh api "repos/$GH_REPO/releases/tags/$version" --jq .prerelease 2>/dev/null)" || state="none"
+          if [ "$state" = "false" ]; then
+            echo "mode=idle" >> "$GITHUB_OUTPUT"
+            echo "::notice::$version is already out as Latest. Bump CHANGELOG.md to start the next cycle."
+          else
+            echo "mode=prerelease" >> "$GITHUB_OUTPUT"
+            echo "::notice::Preparing $version, refreshing the tag, :prerelease and the pre-release"
+          fi
+
+  # Deliberately no "needs: prepare": lint and e2e are the only CI main gets,
+  # so a broken prepare must not take them down with it.
   lint:
-    if: github.event_name == 'push' || !github.event.release.prerelease
     uses: ./.github/workflows/lint.yml
 
   test:
@@ -22,12 +106,42 @@ jobs:
   push_to_registry:
     name: Push Docker image to Docker Hub
     runs-on: ubuntu-latest
-    needs: test
+    needs: [prepare, test]
+    # Positive match: an unexpected mode must skip the push, not fall into it.
+    if: needs.prepare.outputs.mode == 'publish' || needs.prepare.outputs.mode == 'prerelease'
+    permissions:
+      contents: write
     env:
       DOCKER_PLATFORMS: linux/amd64,linux/arm64
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - name: Check out the repo
         uses: actions/checkout@v7
+
+      # The tag tracks the tested commit for as long as the release is a
+      # pre-release, so flipping it to Latest ships what was tested rather
+      # than whatever the commit was when the pre-release first went out.
+      - name: Create or move the tag
+        if: needs.prepare.outputs.mode == 'prerelease'
+        run: |
+          set -euo pipefail
+
+          if gh api "repos/$GH_REPO/git/ref/tags/$VERSION" >/dev/null 2>&1; then
+            state="$(gh api "repos/$GH_REPO/releases/tags/$VERSION" --jq .prerelease 2>/dev/null)" || state="none"
+            if [ "$state" = "false" ]; then
+              echo "::error::$VERSION is already out as Latest. Refusing to move its tag." >&2
+              exit 1
+            fi
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$VERSION" \
+              -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            echo "::notice::Moved tag $VERSION onto $GITHUB_SHA"
+          else
+            gh api --method POST "repos/$GH_REPO/git/refs" \
+              -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA" >/dev/null
+            echo "::notice::Created tag $VERSION at $GITHUB_SHA"
+          fi
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -55,8 +169,8 @@ jobs:
           target: production
           platforms: ${{ env.DOCKER_PLATFORMS }}
           push: true
-          build-args: VERSION=${{ github.ref_name }}
-          tags: ${{ github.event_name == 'push' && 'cstaelen/tidarr:prerelease' || steps.meta.outputs.tags }}
+          build-args: VERSION=${{ needs.prepare.outputs.version }}
+          tags: ${{ needs.prepare.outputs.mode == 'publish' && steps.meta.outputs.tags || 'cstaelen/tidarr:prerelease' }}
           labels: ${{ steps.meta.outputs.labels }}
 
       - name: Update repo description
@@ -68,17 +182,139 @@ jobs:
           short-description: ${{ github.event.repository.description }}
           repository: cstaelen/tidarr
 
-  draft_release:
-    name: Create draft release
+  publish_prerelease:
+    name: Refresh the pre-release
     runs-on: ubuntu-latest
-    needs: push_to_registry
-    if: github.event_name == 'push'
+    needs: [prepare, push_to_registry]
+    if: needs.prepare.outputs.mode == 'prerelease'
     permissions:
       contents: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ISSUE_LABEL: "tidarr:prerelease"
+      # Workflow-state labels replaced by ISSUE_LABEL. Type labels such as
+      # "bug" are left alone on purpose.
+      STALE_LABELS: "coming soon"
     steps:
-      - name: Create draft release
-        uses: softprops/action-gh-release@v3
-        with:
-          draft: true
-          prerelease: true
-          generate_release_notes: true
+      - name: Check out the repo
+        uses: actions/checkout@v7
+
+      # The notes are a pure function of CHANGELOG.md plus the contributor
+      # block GitHub computes, so re-running this job is idempotent: it can
+      # never clobber hand-written content.
+      - name: Build release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+
+          .github/scripts/changelog-entry.sh body > notes.md
+
+          previous="$(gh release list --limit 100 --json tagName,isDraft,isPrerelease \
+            --jq 'map(select(.isDraft == false and .isPrerelease == false)) | first | .tagName // ""')"
+
+          # Ask GitHub for the notes it would have generated and keep only the
+          # "New Contributors" block, dropping the (dependabot-heavy) PR list.
+          generated=""
+          if [ -n "$previous" ]; then
+            generated="$(gh api --method POST "repos/$GH_REPO/releases/generate-notes" \
+              -f tag_name="$VERSION" \
+              -f target_commitish="$GITHUB_SHA" \
+              -f previous_tag_name="$previous" \
+              --jq .body || true)"
+          fi
+
+          contributors="$(printf '%s\n' "$generated" | awk '
+            /^\*\*Full Changelog\*\*/ { seen = 0 }
+            /^## New Contributors/     { seen = 1 }
+            seen                       { print }
+          ')"
+
+          if [ -n "$contributors" ]; then
+            # One blank line before the block, two before Full Changelog: that
+            # is the exact spacing of GitHub's own generated notes.
+            printf '\n%s\n' "$contributors" >> notes.md
+          fi
+
+          if [ -n "$previous" ]; then
+            printf '\n\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
+              "$GH_REPO" "$previous" "$VERSION" >> notes.md
+          fi
+
+          cat notes.md
+
+      - name: Create or update the pre-release
+        run: |
+          set -euo pipefail
+
+          jq -n \
+            --arg tag "$VERSION" \
+            --rawfile notes notes.md \
+            '{
+              tag_name: $tag,
+              name: $tag,
+              body: $notes,
+              draft: false,
+              prerelease: true
+            }' > payload.json
+
+          # gh prints the error body on stdout, so the assignment has to be
+          # overwritten rather than appended to.
+          info="$(gh api "repos/$GH_REPO/releases/tags/$VERSION" --jq '"\(.id) \(.prerelease)"' 2>/dev/null)" || info=""
+
+          if [ -z "$info" ]; then
+            gh api --method POST "repos/$GH_REPO/releases" --input payload.json >/dev/null
+            echo "::notice::Opened pre-release $VERSION"
+          else
+            id="${info%% *}"
+            flag="${info##* }"
+            if [ "$flag" = "false" ]; then
+              echo "::error::$VERSION is already out as Latest. Refusing to turn it back into a pre-release." >&2
+              exit 1
+            fi
+            gh api --method PATCH "repos/$GH_REPO/releases/$id" --input payload.json >/dev/null
+            echo "::notice::Updated pre-release $VERSION"
+          fi
+
+      # Tells reporters a fix is live in :prerelease. Adding a label that is
+      # already there is a no-op, so re-running notifies nobody. Never fails
+      # the pipeline: the tag, the image and the release are what matter.
+      - name: Move the issues listed in the changelog entry
+        run: |
+          set -uo pipefail
+
+          # \b matters: without it '#1c6f6d' yields '#1' and labels issue 1.
+          for n in $(.github/scripts/changelog-entry.sh body |
+            grep -oE '#[0-9]+\b' | tr -d '#' | sort -un); do
+            # Catches whatever still only looks like a ref, a 6-digit hex
+            # colour included: a number that is not an issue just 404s.
+            kind="$(gh api "repos/$GH_REPO/issues/$n" \
+              --jq 'if .pull_request then "pr" else "issue" end' 2>/dev/null)" || kind="missing"
+
+            case "$kind" in
+              issue) ;;
+              pr)      echo "  #$n is a pull request, skipped"; continue ;;
+              missing) echo "  #$n not found, skipped";         continue ;;
+              *)       echo "::warning::unexpected lookup for #$n, skipped"; continue ;;
+            esac
+
+            # Label names hold spaces, so each one is URL-encoded and read
+            # whole rather than split on whitespace.
+            # The trailing newline is load-bearing: without it 'read' hits
+            # EOF on the last label and the loop body never runs.
+            printf '%s\n' "$STALE_LABELS" | tr ',' '\n' | while IFS= read -r stale; do
+              [ -n "$stale" ] || continue
+              enc="$(jq -rn --arg s "$stale" '$s|@uri')"
+              if gh api --method DELETE "repos/$GH_REPO/issues/$n/labels/$enc" >/dev/null 2>&1; then
+                echo "  #$n -$stale"
+              fi
+            done
+
+            if gh api --method POST "repos/$GH_REPO/issues/$n/labels" \
+              -f "labels[]=$ISSUE_LABEL" >/dev/null 2>&1; then
+              echo "  #$n +$ISSUE_LABEL"
+            else
+              echo "::warning::could not label #$n"
+            fi
+          done

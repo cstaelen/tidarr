@@ -1,10 +1,9 @@
 name: Lint
 
 on:
-  push:
-    branches: [ "main" ]
+  # Pushes to main go through docker-push.yml, which calls this workflow and
+  # gates the Docker image on it. Triggering on push too would run it twice.
   pull_request:
-    # The branches below must be a subset of the branches above
     branches: [ "main" ]
   workflow_call:
 jobs:
