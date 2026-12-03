@@ -17,8 +17,11 @@ if [ ! -f "$file" ]; then
 fi
 
 heading="$(awk '/^## / { print; exit }' "$file")"
+# Anchored on the heading marker so the FIRST version-shaped token wins. An
+# unanchored '.*' prefix is greedy and would return the rightmost one, turning
+# the Keep a Changelog form '## [1.3.0] - 2026.12.01' into the tag 2026.12.01.
 version="$(printf '%s' "$heading" |
-  sed -nE 's/.*[^0-9]([0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?).*/\1/p')"
+  sed -nE 's/^#+[^0-9]*v?([0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?).*/\1/p')"
 
 if [ -z "$version" ]; then
   echo "changelog-entry: no '## ... X.Y.Z' heading found in $file" >&2
