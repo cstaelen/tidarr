@@ -35,6 +35,11 @@ env:
   # Workflow-state label that PRERELEASE_LABEL replaces. Type labels such as
   # "bug" are left alone on purpose.
   STALE_LABEL: "coming soon"
+  # Posted the first time an issue gets PRERELEASE_LABEL, and only then: the
+  # label can be reapplied on every merge to main, a comment cannot.
+  PRERELEASE_COMMENT: |
+    [Bot] The feature is available on `cstaelen/tidarr:prerelease` docker image.
+    Could you please confirm that it works as intended?
 
 jobs:
   prepare:
@@ -308,7 +313,9 @@ jobs:
       - name: Move the issues listed in the changelog entry
         run: |
           .github/scripts/label-changelog-issues.sh \
-            --add "$PRERELEASE_LABEL" --remove "$STALE_LABEL"
+            --add "$PRERELEASE_LABEL" \
+            --remove "$STALE_LABEL" \
+            --comment-on-add "$PRERELEASE_COMMENT"
 
   retire_prerelease_label:
     name: Clear the prerelease label
