@@ -4,7 +4,8 @@ name: Publish Docker image
 #
 #   top entry has no release yet   ->  tag it, push :prerelease, open the
 #   or is still a pre-release          pre-release, label its issues
-#   you flip the release to Latest ->  build :latest + :X.Y.Z from that tag
+#   you flip the release to Latest ->  build :latest + :X.Y.Z from that tag,
+#                                      then close the issues it mentions
 #   top entry is already Latest    ->  lint + tests only, no image
 
 on:
@@ -317,8 +318,8 @@ jobs:
             --remove "$STALE_LABEL" \
             --comment-on-add "$PRERELEASE_COMMENT"
 
-  retire_prerelease_label:
-    name: Clear the prerelease label
+  settle_issues:
+    name: Close the shipped issues
     runs-on: ubuntu-latest
     needs: [prepare, push_to_registry]
     if: needs.prepare.outputs.mode == 'publish'
@@ -334,9 +335,15 @@ jobs:
       - name: Check out the repo
         uses: actions/checkout@v7
 
-      # The fix is in :latest now, so the pointer to :prerelease is stale.
-      # Checked out at the tag, so the changelog entry read here is the one
-      # that just shipped.
-      - name: Clear the label from the changelog issues
+      # The fix is in :latest now, so the pointer to :prerelease is stale and
+      # the issue has nothing left to wait for. Checked out at the tag, so the
+      # changelog entry read here is the one that just shipped.
+      - name: Retire the label and close the changelog issues
+        env:
+          RELEASE_COMMENT: |
+            [Bot] Released in `${{ needs.prepare.outputs.version }}`, now available on `cstaelen/tidarr:latest`.
         run: |
-          .github/scripts/label-changelog-issues.sh --remove "$PRERELEASE_LABEL"
+          .github/scripts/label-changelog-issues.sh \
+            --remove "$PRERELEASE_LABEL" \
+            --close \
+            --comment-on-close "$RELEASE_COMMENT"
