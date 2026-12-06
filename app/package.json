@@ -10,12 +10,12 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "event-source-plus": "0.1.15",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
-    "vite": "^8.3.8"
+    "vite": "^8.4.1"
   },
   "scripts": {
     "start": "vite dev",
