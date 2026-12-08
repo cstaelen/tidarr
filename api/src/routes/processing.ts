@@ -237,9 +237,8 @@ router.get(
         0,
         parseInt(String(req.query.offset ?? 0), 10) || 0,
       );
-      const limit =
-        Math.max(1, parseInt(String(req.query.limit ?? 0), 10) || 0) ||
-        undefined;
+      const requestedLimit = parseInt(String(req.query.limit ?? 0), 10) || 0;
+      const limit = requestedLimit > 0 ? requestedLimit : undefined;
       const queue = limit
         ? all.slice(offset, offset + limit)
         : all.slice(offset);
