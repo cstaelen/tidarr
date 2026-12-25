@@ -79,12 +79,6 @@ test("Tidarr security : Login page should redirect to home in public mode", asyn
 test("Tidarr security : Wrong credentials should display an error", async ({
   page,
 }) => {
-  await page.route("*/**/auth", async (route) => {
-    await route.fulfill({
-      status: 401,
-      json: { error: true, message: "Invalid credentials" },
-    });
-  });
   await page.goto("/");
 
   await expect(
@@ -92,7 +86,7 @@ test("Tidarr security : Wrong credentials should display an error", async ({
   ).toBeInViewport();
 
   // When I proceed to login with wrong credentials
-  await page.getByPlaceholder("Password...").fill("passwdtidarr");
+  await page.getByPlaceholder("Password...").fill("wrong-password");
   await page.getByRole("button", { name: "Submit" }).click();
 
   // Then I should see error message
