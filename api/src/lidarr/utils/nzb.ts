@@ -28,6 +28,25 @@ export function extractQualityFromNzb(nzbContent: string): string | null {
 }
 
 /**
+ * Extract album ID and quality from a URL sent with mode=addurl.
+ * Supports the indexer's own download links (/api/lidarr/download/{id}/{quality})
+ * and Tidal album links. The URL is only parsed, never fetched.
+ */
+export function parseAlbumUrl(
+  url: string,
+): { albumId: string; quality: string | null } | null {
+  const downloadMatch = url.match(/\/api\/lidarr\/download\/(\d+)\/(\w+)/);
+  if (downloadMatch) {
+    return { albumId: downloadMatch[1], quality: downloadMatch[2] };
+  }
+
+  const tidalMatch = url.match(
+    /^https?:\/\/(?:[\w-]+\.)?tidal\.com\/(?:browse\/)?album\/(\d+)/,
+  );
+  return tidalMatch ? { albumId: tidalMatch[1], quality: null } : null;
+}
+
+/**
  * Parse multipart/form-data to extract NZB file content
  * Simple implementation without external dependencies
  */

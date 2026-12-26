@@ -216,6 +216,54 @@ test("Lidarr SABnzbd: Should add album to queue via addfile (NZB upload)", async
   expect(json.nzo_ids[0]).toContain("tidarr_nzo_");
 });
 
+test("Lidarr SABnzbd: Should add album to queue via addurl", async ({
+  page,
+}) => {
+  await mockItemOutputSSE(page, "high");
+  await page.goto("/");
+
+  // Indexer download link (as sent by HolyArrs) and Tidal album link
+  const urls = [
+    "http://tidarr:8484/api/lidarr/download/77610756/lossless?apikey=abc",
+    "https://listen.tidal.com/album/77610756",
+  ];
+
+  for (const url of urls) {
+    const response = await page.request.get("/api/sabnzbd/api", {
+      params: { mode: "addurl", name: url },
+    });
+
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toEqual({
+      status: true,
+      nzo_ids: ["tidarr_nzo_77610756"],
+    });
+  }
+
+  // Same request with the link in a form body
+  const formResponse = await page.request.post("/api/sabnzbd/api?mode=addurl", {
+    form: { name: urls[0] },
+  });
+  expect((await formResponse.json()).nzo_ids).toEqual(["tidarr_nzo_77610756"]);
+});
+
+test("Lidarr SABnzbd: Should reject addurl with an unsupported URL", async ({
+  page,
+}) => {
+  await page.goto("/");
+
+  for (const query of [
+    "mode=addurl&name=https://example.com/file.nzb",
+    "mode=addurl",
+  ]) {
+    const response = await page.request.get(`/api/sabnzbd/api?${query}`);
+    const json = await response.json();
+
+    expect(json.status).toBe(false);
+    expect(json).not.toHaveProperty("nzo_ids");
+  }
+});
+
 test("Lidarr SABnzbd: Should show album in queue after adding (API + UI)", async ({
   page,
 }) => {
