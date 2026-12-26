@@ -13,6 +13,7 @@ import {
   getQueueStatus,
   mapItemToHistorySlot,
   mapItemToQueueSlot,
+  parseAlbumUrl,
   parseMultipartNzb,
   withSabnzbdFallback,
 } from "./utils/nzb";
@@ -90,9 +91,23 @@ export async function handleAddUrlRequest(req: Request, res: Response) {
       return res.json(createSuccessResponse([createNzoId(albumId)]));
     }
 
-    // Fallback
-    console.log(`[SABnzbd] Unknown addurl/addfile request`);
-    return res.json(createSuccessResponse(["tidarr_nzo_unknown"]));
+    // mode=addurl - client sends the NZB link instead of the file.
+    // SABnzbd accepts "name" in the query string or in a form body.
+    const url = req.query.name ?? req.body?.name;
+    const album = typeof url === "string" ? parseAlbumUrl(url) : null;
+
+    if (!album) {
+      console.log("[SABnzbd] Unsupported or missing URL for addurl");
+      return res.json(createErrorResponse("Unsupported or missing URL"));
+    }
+
+    const { albumId, quality } = album;
+
+    console.log(`[SABnzbd] Album ${albumId}${quality ? ` (${quality})` : ""}`);
+
+    await addAlbumToQueue(albumId, quality);
+
+    return res.json(createSuccessResponse([createNzoId(albumId)]));
   } catch (error) {
     console.error("[SABnzbd] Error in addurl/addfile:", error);
     return res.json(createErrorResponse(String(error)));
