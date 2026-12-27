@@ -8,12 +8,12 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.12",
     "jsonwebtoken": "^9.0.3",
     "dotenv": "^18.0.10",
-    "playwright": "^1.66.0",
+    "playwright": "^1.66.1",
     "testcontainers": "^12.2.3"
   },
   "scripts": {
