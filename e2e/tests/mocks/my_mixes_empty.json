@@ -1,0 +1,22 @@
+{
+  "selfLink": null,
+  "id": "my-mixes-empty",
+  "title": "My Mix",
+  "rows": [
+    {
+      "modules": [
+        {
+          "id": "my-mixes-empty-text",
+          "type": "TEXT_BLOCK",
+          "width": 100,
+          "title": "",
+          "description": "",
+          "preTitle": null,
+          "text": "You don't have any mixes yet. Stream content and add artists/tracks/album to your collection and personalized mixes will appear here!",
+          "icon": null,
+          "collapse": false
+        }
+      ]
+    }
+  ]
+}

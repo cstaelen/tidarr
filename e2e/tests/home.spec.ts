@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 
 import { test } from "../test-isolation";
 
+import mockMyMixesEmpty from "./mocks/my_mixes_empty.json";
 import { countItems } from "./utils/search";
 
 test("Tidarr Home : Should see the homepage and tabs", async ({ page }) => {
@@ -62,4 +63,23 @@ test("Tidarr Home : Should be able to sort playlists and favorites", async ({
   // My favorites
   await page.getByText("My Favorites").click();
   await expect(page.getByTestId("sort-selector")).toHaveCount(4);
+});
+
+test("Tidarr Home : Should not crash when user has no mixes yet", async ({
+  page,
+}) => {
+  // Tidal returns a TEXT_BLOCK module without pagedList in that case
+  await page.route(
+    "**/proxy/tidal/v1/pages/my_collection_my_mixes?*",
+    async (route) => {
+      await route.fulfill({ json: mockMyMixesEmpty });
+    },
+  );
+
+  await page.goto("/");
+  await page.getByText("My Mixes").click();
+
+  await expect(page.getByRole("heading", { name: "My Mixes" })).toBeVisible();
+  await expect(page.getByText("No result found")).toBeVisible();
+  await expect(page.getByTestId("logo")).toBeInViewport();
 });
